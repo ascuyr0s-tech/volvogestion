@@ -7,6 +7,7 @@ interface AuthState {
   session: Session | null
   profile: Profile | null
   loading: boolean
+  profileError: string | null
   signIn: (email: string, password: string) => Promise<string | null>
   signOut: () => Promise<void>
   reloadProfile: () => Promise<void>
@@ -18,6 +19,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<Session | null>(null)
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
+  const [profileError, setProfileError] = useState<string | null>(null)
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
@@ -37,8 +39,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const uid = session?.user.id
 
   const loadProfile = async (id: string) => {
-    const { data } = await supabase.from('profiles').select('*').eq('id', id).maybeSingle()
+    const { data, error } = await supabase.from('profiles').select('*').eq('id', id).maybeSingle()
     setProfile((data as Profile) ?? null)
+    setProfileError(error ? error.message : data ? null : 'no_profile')
     setLoading(false)
   }
 
@@ -63,7 +66,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (uid) await loadProfile(uid)
   }
 
-  return <Ctx.Provider value={{ session, profile, loading, signIn, signOut, reloadProfile }}>{children}</Ctx.Provider>
+  return <Ctx.Provider value={{ session, profile, loading, profileError, signIn, signOut, reloadProfile }}>{children}</Ctx.Provider>
 }
 
 export function useAuth() {
