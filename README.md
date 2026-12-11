@@ -1,0 +1,67 @@
+# Gestión de Taller de Camiones
+
+Aplicación web (React + Vite + Supabase) para administrar un taller de reparación de camiones.
+Funciona en computadora, tablet y celular. Se publica en Vercel.
+
+## Qué necesitas
+- Una cuenta gratuita en Supabase (supabase.com)
+- Una cuenta en Vercel (vercel.com)
+
+## PASO A PASO
+
+### 1. Crear el proyecto en Supabase
+1. Entra a Supabase y crea un proyecto nuevo (guarda la contraseña de la base de datos).
+2. Espera a que termine de crearse.
+
+### 2. Crear la base de datos (se hace UNA sola vez)
+1. En Supabase abre **SQL Editor** → **New query**.
+2. Abre el archivo `supabase/01_esquema.sql`, copia TODO su contenido, pégalo y pulsa **Run**.
+   Debe terminar sin errores. Esto crea todas las tablas, los permisos y la carpeta privada
+   de documentos (`documentos-taller`). **No necesitas crear el bucket a mano.**
+
+### 3. Crear tu usuario administrador
+1. En Supabase ve a **Authentication → Users → Add user → Create new user**.
+2. Escribe tu correo y una contraseña, y marca **Auto Confirm User**. Pulsa crear.
+3. Vuelve a **SQL Editor**, abre `supabase/02_administrador.sql`, cambia `tu-correo@ejemplo.com`
+   por TU correo (el mismo que acabas de crear) y pulsa **Run**.
+
+### 4. Permitir crear usuarios desde el programa
+1. En Supabase ve a **Authentication → Sign In / Providers → Email**.
+2. Desactiva **Confirm email** y guarda.
+   (Así, los usuarios que crees desde el programa podrán entrar de inmediato.)
+
+### 5. Copiar las dos claves
+En Supabase ve a **Project Settings → API** y copia:
+- **Project URL**
+- **anon / public key** (la clave pública)
+
+Abre el archivo `.env.example`, pega cada valor después del signo `=` y guárdalo con el nombre **`.env`**:
+
+```
+VITE_SUPABASE_URL=https://xxxxxxxx.supabase.co
+VITE_SUPABASE_ANON_KEY=eyJ...
+```
+
+No hay que tocar nada más del código. Nunca uses la clave `service_role`.
+
+### 6. Publicar en Vercel
+1. Sube el proyecto a Vercel (Add New → Project). Vercel detecta Vite automáticamente.
+2. Antes de pulsar **Deploy**, abre **Environment Variables** y usa **Import .env**
+   para cargar el archivo `.env` del paso 5 (o escribe las dos variables a mano).
+3. Pulsa **Deploy**. Cuando termine, abre la dirección que te da Vercel e inicia sesión con tu correo de administrador.
+4. Si cambias las variables más adelante, haz **Redeploy** para que tomen efecto.
+
+## Datos del taller (informe PDF y menú)
+Edita `src/lib/brand.ts`: nombre, subtítulo, teléfono, dirección y símbolo de moneda.
+
+## Perfiles
+- **Administrador:** todo (usuarios, órdenes, trabajos, asignaciones, repuestos, pagos, informes, reportes).
+- **Recepcionista:** clientes, camiones y órdenes; consulta estados. No asigna, no cobra, no administra usuarios.
+- **Técnico:** registra clientes y camiones; ve SOLO sus trabajos asignados, cambia su estado,
+  anota observaciones/resultados y repuestos. No ve otras órdenes ni los trabajos de otros técnicos.
+  Esto está protegido en la base de datos (RLS), no solo ocultando botones.
+
+## Notas útiles
+- Para cambiar la contraseña de un usuario: Supabase → Authentication → Users.
+- Los registros no se borran: los usuarios se desactivan y las asignaciones retiradas conservan su historial.
+- Las consultas de Supabase devuelven hasta 1000 filas por pantalla; suficiente para un taller, pero si llegas a ese volumen conviene agregar paginación.
