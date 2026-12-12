@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useAuth } from '../hooks/useAuth'
+import { useInstall } from '../hooks/useInstall'
 import { BRAND } from '../lib/brand'
 import { ROLE_LABEL } from '../lib/format'
 import type { Role } from '../types'
@@ -20,6 +21,7 @@ const MENU: { to: string; label: string; roles: Role[] }[] = [
 export default function Layout() {
   const { profile, signOut } = useAuth()
   const [open, setOpen] = useState(false)
+  const { canInstall, showIosHint, install } = useInstall()
   useLocation()
   if (!profile) return null
   const items = MENU.filter((m) => m.roles.includes(profile.role))
@@ -40,6 +42,12 @@ export default function Layout() {
           ))}
         </nav>
         <div className="userbox">
+          {canInstall && (
+            <button className="small install-btn" onClick={() => void install()}>
+              Instalar aplicación
+            </button>
+          )}
+          {showIosHint && <div className="install-hint">Para instalar: toca Compartir y luego «Agregar a pantalla de inicio».</div>}
           <b>{profile.full_name || profile.email}</b>
           {ROLE_LABEL[profile.role]}
           <br />

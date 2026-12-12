@@ -3,7 +3,7 @@
 export const BRAND = {
   name: 'Taller electromecanico de Camiones',
   subtitle: 'Reparación y mantenimiento de camiones',
-  phone: '+591 76361930',
+  phone: '',
   address: '',
-  currency: 'bs',
+  currency: '$',
 }

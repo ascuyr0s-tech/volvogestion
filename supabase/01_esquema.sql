@@ -620,4 +620,15 @@ create policy docs_insert on storage.objects for insert to authenticated
 create policy docs_delete on storage.objects for delete to authenticated
   using (bucket_id = 'documentos-taller' and public.is_admin());
 
+-- ---------------------------------------------------------------------
+-- 8. PERMISOS PARA LA API DE SUPABASE
+--    (Supabase ya no da acceso automático a las tablas nuevas; sin esto
+--     la aplicación recibe "permission denied". La seguridad real la
+--     siguen controlando las políticas RLS de arriba.)
+-- ---------------------------------------------------------------------
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on all tables in schema public to authenticated;
+grant usage, select on all sequences in schema public to authenticated;
+grant execute on all functions in schema public to authenticated;
+
 -- Listo. Ahora ejecuta el archivo 02_administrador.sql

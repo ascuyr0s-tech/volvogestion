@@ -65,3 +65,10 @@ Edita `src/lib/brand.ts`: nombre, subtítulo, teléfono, dirección y símbolo d
 - Para cambiar la contraseña de un usuario: Supabase → Authentication → Users.
 - Los registros no se borran: los usuarios se desactivan y las asignaciones retiradas conservan su historial.
 - Las consultas de Supabase devuelven hasta 1000 filas por pantalla; suficiente para un taller, pero si llegas a ese volumen conviene agregar paginación.
+
+## Instalar como aplicación (PWA)
+La aplicación se puede instalar en computadora, tablet y celular con el icono de Volvo.
+- **Chrome / Edge (computadora y Android):** abre la página y pulsa el botón **Instalar aplicación** del menú lateral,
+  o el icono de instalar que aparece en la barra de direcciones (o Menú ⋮ > Instalar aplicación).
+- **iPhone / iPad (Safari):** toca **Compartir** > **Agregar a pantalla de inicio**.
+Los iconos están en `public/icons/`. Para cambiarlos, reemplaza esos archivos con el mismo nombre y tamaño.
