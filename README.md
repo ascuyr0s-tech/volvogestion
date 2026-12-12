@@ -15,7 +15,7 @@ Funciona en computadora, tablet y celular. Se publica en Vercel.
 
 ### 2. Crear la base de datos (se hace UNA sola vez)
 1. En Supabase abre **SQL Editor** → **New query**.
-2. Abre el archivo `supabase/01_esquema.sql`, copia TODO su contenido, pégalo y pulsa **Run**.
+2. Abre el archivo `supabase/01_esquema.sql` (ya incluye todas las mejoras), copia TODO su contenido, pégalo y pulsa **Run**.
    Debe terminar sin errores. Esto crea todas las tablas, los permisos y la carpeta privada
    de documentos (`documentos-taller`). **No necesitas crear el bucket a mano.**
 
@@ -72,3 +72,15 @@ La aplicación se puede instalar en computadora, tablet y celular con el icono d
   o el icono de instalar que aparece en la barra de direcciones (o Menú ⋮ > Instalar aplicación).
 - **iPhone / iPad (Safari):** toca **Compartir** > **Agregar a pantalla de inicio**.
 Los iconos están en `public/icons/`. Para cambiarlos, reemplaza esos archivos con el mismo nombre y tamaño.
+
+## Si ya tenías el sistema instalado (actualización)
+Ejecuta UNA vez `supabase/04_mejoras.sql` en Supabase > SQL Editor. No borra datos y se puede repetir sin problema.
+
+## Reglas de cierre
+- **Orden finalizada:** el técnico ya no puede reabrir ni agregar datos a sus trabajos; solo ve un resumen.
+  No se pueden agregar trabajos a una orden finalizada.
+- **Orden cerrada** (finalizada + cobrada por completo, es decir, pagos >= repuestos + costos por trabajo):
+  nadie puede agregar ni modificar trabajos, repuestos, costos ni pagos. Solo se consulta el resumen.
+- Cada línea escrita al crear trabajos es un trabajo independiente con su propio importe.
+- **Reabrir una orden cerrada por emergencia:** solo desde Supabase > SQL Editor (la aplicación no lo permite):
+  `update public.work_orders set status = 'en_reparacion' where order_number = 123;`  (cambia 123 por el número de la orden)

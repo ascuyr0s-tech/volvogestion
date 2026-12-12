@@ -1,30 +1,33 @@
 import { useState } from 'react'
 import { NavLink, Outlet, useLocation } from 'react-router-dom'
+import type { CSSProperties } from 'react'
 import { useAuth } from '../hooks/useAuth'
 import { useInstall } from '../hooks/useInstall'
 import { BRAND } from '../lib/brand'
 import { ROLE_LABEL } from '../lib/format'
 import type { Role } from '../types'
 
-const MENU: { to: string; label: string; roles: Role[] }[] = [
-  { to: '/', label: 'Panel de control', roles: ['admin', 'recepcionista'] },
-  { to: '/mis-trabajos', label: 'Mis trabajos', roles: ['tecnico'] },
-  { to: '/ordenes', label: 'Órdenes de trabajo', roles: ['admin', 'recepcionista'] },
-  { to: '/clientes', label: 'Clientes', roles: ['admin', 'recepcionista', 'tecnico'] },
-  { to: '/camiones', label: 'Camiones', roles: ['admin', 'recepcionista', 'tecnico'] },
-  { to: '/cobros', label: 'Cobros y pagos', roles: ['admin'] },
-  { to: '/reportes', label: 'Reportes', roles: ['admin'] },
-  { to: '/documentos', label: 'Documentos', roles: ['admin', 'recepcionista', 'tecnico'] },
-  { to: '/usuarios', label: 'Usuarios', roles: ['admin'] },
+const MENU: { to: string; label: string; roles: Role[]; color: string }[] = [
+  { to: '/', label: 'Panel de control', roles: ['admin', 'recepcionista'], color: '#3b82f6' },
+  { to: '/mis-trabajos', label: 'Mis trabajos', roles: ['tecnico'], color: '#f59e0b' },
+  { to: '/ordenes', label: 'Órdenes de trabajo', roles: ['admin', 'recepcionista'], color: '#22c55e' },
+  { to: '/clientes', label: 'Clientes', roles: ['admin', 'recepcionista', 'tecnico'], color: '#a855f7' },
+  { to: '/camiones', label: 'Camiones', roles: ['admin', 'recepcionista', 'tecnico'], color: '#06b6d4' },
+  { to: '/cobros', label: 'Cobros y pagos', roles: ['admin'], color: '#f97316' },
+  { to: '/reportes', label: 'Reportes', roles: ['admin'], color: '#ec4899' },
+  { to: '/documentos', label: 'Documentos', roles: ['admin', 'recepcionista', 'tecnico'], color: '#84cc16' },
+  { to: '/usuarios', label: 'Usuarios', roles: ['admin'], color: '#ef4444' },
 ]
 
 export default function Layout() {
   const { profile, signOut } = useAuth()
   const [open, setOpen] = useState(false)
   const { canInstall, showIosHint, install } = useInstall()
-  useLocation()
+  const { pathname } = useLocation()
   if (!profile) return null
   const items = MENU.filter((m) => m.roles.includes(profile.role))
+  const current = items.find((m) => (m.to === '/' ? pathname === '/' : pathname.startsWith(m.to)))
+  const sectionStyle = { '--section': current?.color ?? '#1f5fa8' } as CSSProperties
 
   return (
     <div className="shell">
@@ -36,7 +39,7 @@ export default function Layout() {
         </div>
         <nav className="nav">
           {items.map((m) => (
-            <NavLink key={m.to} to={m.to} end={m.to === '/'} onClick={() => setOpen(false)}>
+            <NavLink key={m.to} to={m.to} end={m.to === '/'} onClick={() => setOpen(false)} style={{ '--c': m.color } as CSSProperties}>
               {m.label}
             </NavLink>
           ))}
@@ -63,7 +66,7 @@ export default function Layout() {
           </button>
           <b>{BRAND.name}</b>
         </div>
-        <main className="content">
+        <main className="content" style={sectionStyle}>
           <Outlet />
         </main>
       </div>

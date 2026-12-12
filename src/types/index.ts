@@ -120,4 +120,10 @@ export interface MyJob {
   result: string | null
   started_at: string | null
   finished_at: string | null
+  order_status: string
+}
+
+export interface ItemCost {
+  item_id: string
+  amount: number
 }

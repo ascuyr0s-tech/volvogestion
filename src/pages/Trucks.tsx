@@ -5,6 +5,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
 import { Badge, Empty, Field, Loading, Modal } from '../components/ui'
 import { dateShort, errMsg, orderNo } from '../lib/format'
+import { TRUCK_BRANDS } from '../lib/brand'
 import type { Client, Truck } from '../types'
 
 export function TruckForm({
@@ -23,7 +24,10 @@ export function TruckForm({
   const toast = useToast()
   const [clientId, setClientId] = useState(truck?.client_id ?? presetClientId ?? '')
   const [plate, setPlate] = useState(truck?.plate ?? '')
-  const [brand, setBrand] = useState(truck?.brand ?? '')
+  const initBrand = truck?.brand ?? ''
+  const known = TRUCK_BRANDS.includes(initBrand.toUpperCase())
+  const [brandSel, setBrandSel] = useState(initBrand ? (known ? initBrand.toUpperCase() : 'OTROS') : '')
+  const [brandOther, setBrandOther] = useState(initBrand && !known ? initBrand : '')
   const [model, setModel] = useState(truck?.model ?? '')
   const [notes, setNotes] = useState(truck?.notes ?? '')
   const [busy, setBusy] = useState(false)
@@ -35,7 +39,7 @@ export function TruckForm({
     const payload = {
       client_id: clientId,
       plate: plate.trim().toUpperCase(),
-      brand: brand.trim() || null,
+      brand: brandSel === 'OTROS' ? brandOther.trim() || 'OTROS' : brandSel || null,
       model: model.trim() || null,
       notes: notes.trim() || null,
     }
@@ -66,12 +70,24 @@ export function TruckForm({
         </Field>
         <div className="row">
           <Field label="Marca">
-            <input value={brand} onChange={(e) => setBrand(e.target.value)} />
+            <select value={brandSel} onChange={(e) => setBrandSel(e.target.value)}>
+              <option value="">Selecciona…</option>
+              {TRUCK_BRANDS.map((b) => (
+                <option key={b} value={b}>
+                  {b}
+                </option>
+              ))}
+            </select>
           </Field>
           <Field label="Modelo">
             <input value={model} onChange={(e) => setModel(e.target.value)} />
           </Field>
         </div>
+        {brandSel === 'OTROS' && (
+          <Field label="¿Qué marca es? (opcional)">
+            <input value={brandOther} onChange={(e) => setBrandOther(e.target.value)} />
+          </Field>
+        )}
         <Field label="Observaciones">
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>

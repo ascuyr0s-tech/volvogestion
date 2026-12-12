@@ -23,6 +23,11 @@ export async function buildRepairReport(orderId: string): Promise<Blob> {
 
   const order: any = o.data
   const items: any[] = it.data ?? []
+  const costsRes = items.length
+    ? await supabase.from('item_costs').select('item_id, amount').in('item_id', items.map((i) => i.id))
+    : { data: [] as any[], error: null }
+  if (costsRes.error) throw costsRes.error
+  const costMap = new Map<string, number>((costsRes.data ?? []).map((c: any) => [c.item_id, Number(c.amount)]))
   const assigns: any[] = as.data ?? []
   const parts: any[] = pt.data ?? []
 
@@ -100,6 +105,46 @@ export async function buildRepairReport(orderId: string): Promise<Blob> {
     foot: parts.length ? [['', '', 'Total repuestos', money(total)]] : undefined,
     footStyles: { fillColor: [233, 235, 231], textColor: 20, fontStyle: 'bold' },
     columnStyles: { 1: { halign: 'right' }, 2: { halign: 'right' }, 3: { halign: 'right' } },
+  })
+  y = (doc as any).lastAutoTable.finalY + 8
+
+  if (y > 230) {
+    doc.addPage()
+    y = 20
+  }
+  doc.setFont('helvetica', 'bold').setFontSize(12).text('Costos por trabajo', M, y)
+  const costsTotal = items.reduce((sum, i) => sum + (costMap.get(i.id) ?? 0), 0)
+  autoTable(doc, {
+    startY: y + 2,
+    head: [['Descripción', 'Técnico', 'Importe']],
+    styles: { fontSize: 9, cellPadding: 2 },
+    headStyles: { fillColor: [23, 33, 43] },
+    body: items.length
+      ? items.map((i) => {
+          const names =
+            [...new Set(assigns.filter((x) => x.item_id === i.id).map((x) => x.profiles?.full_name).filter(Boolean))].join(', ') || '—'
+          return [i.description, names, money(costMap.get(i.id) ?? 0)]
+        })
+      : [['Sin trabajos registrados', '', '']],
+    foot: items.length ? [['', 'Total', money(costsTotal)]] : undefined,
+    footStyles: { fillColor: [233, 235, 231], textColor: 20, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 90 }, 2: { halign: 'right' } },
+  })
+  y = (doc as any).lastAutoTable.finalY + 6
+
+  autoTable(doc, {
+    startY: y,
+    theme: 'grid',
+    styles: { fontSize: 10, cellPadding: 2 },
+    columnStyles: { 0: { fontStyle: 'bold', fillColor: [233, 235, 231] }, 1: { halign: 'right', cellWidth: 45 } },
+    body: [
+      ['Total repuestos', money(total)],
+      ['Total trabajos', money(costsTotal)],
+      ['TOTAL GENERAL', money(total + costsTotal)],
+    ],
+    didParseCell: (d) => {
+      if (d.row.index === 2) d.cell.styles.fontStyle = 'bold'
+    },
   })
   y = (doc as any).lastAutoTable.finalY + 8
 

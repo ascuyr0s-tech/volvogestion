@@ -5,7 +5,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
 import Attachments from '../components/Attachments'
 import { Badge, Empty, Field, Loading, Modal, confirmar } from '../components/ui'
-import { dateShort, dateTime, errMsg, money, ORDER_STATUS, orderNo, PAY_METHODS } from '../lib/format'
+import { cents, dateShort, dateTime, errMsg, money, ORDER_STATUS, orderNo, PAY_METHODS } from '../lib/format'
 import { buildRepairReport } from '../services/report'
 import type { Assignment, Part, Payment, Profile, WorkItem, WorkOrder } from '../types'
 
@@ -19,6 +19,7 @@ export default function OrderDetail() {
   const [assigns, setAssigns] = useState<Assignment[]>([])
   const [parts, setParts] = useState<Part[]>([])
   const [payments, setPayments] = useState<Payment[]>([])
+  const [costs, setCosts] = useState<Record<string, number>>({})
   const [recs, setRecs] = useState('')
   const [techs, setTechs] = useState<Profile[]>([])
   const [loading, setLoading] = useState(true)
@@ -36,8 +37,9 @@ export default function OrderDetail() {
         .order('created_at'),
     ])
     if (base[0].error) toast.error(errMsg(base[0].error))
+    const its = (base[1].data as WorkItem[]) ?? []
     setOrder((base[0].data as WorkOrder) ?? null)
-    setItems((base[1].data as WorkItem[]) ?? [])
+    setItems(its)
     setAssigns((base[2].data as Assignment[]) ?? [])
     if (isAdmin) {
       const adm = await Promise.all([
@@ -45,11 +47,15 @@ export default function OrderDetail() {
         supabase.from('payments').select('*').eq('order_id', id).order('payment_date', { ascending: false }),
         supabase.from('repair_reports').select('recommendations').eq('order_id', id).maybeSingle(),
         supabase.from('profiles').select('*').eq('role', 'tecnico').eq('is_active', true).order('full_name'),
+        its.length ? supabase.from('item_costs').select('item_id, amount').in('item_id', its.map((i) => i.id)) : Promise.resolve({ data: [] as any[] }),
       ])
       setParts((adm[0].data as Part[]) ?? [])
       setPayments((adm[1].data as Payment[]) ?? [])
-      setRecs(adm[2].data?.recommendations ?? '')
+      setRecs((adm[2].data as any)?.recommendations ?? '')
       setTechs((adm[3].data as Profile[]) ?? [])
+      const m: Record<string, number> = {}
+      for (const c of (adm[4].data ?? []) as any[]) m[c.item_id] = Number(c.amount)
+      setCosts(m)
     }
     setLoading(false)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -62,9 +68,12 @@ export default function OrderDetail() {
   if (loading) return <Loading />
   if (!order) return <Empty text="No se encontró la orden." />
 
-  const partsTotal = parts.reduce((s, p) => s + Number(p.amount), 0)
-  const total = order.total_amount != null ? Number(order.total_amount) : partsTotal
-  const paid = payments.reduce((s, p) => s + Number(p.amount), 0)
+  const partsC = parts.reduce((s, p) => s + cents(p.amount), 0)
+  const costsC = items.reduce((s, i) => s + cents(costs[i.id] ?? 0), 0)
+  const totalC = partsC + costsC
+  const paidC = payments.reduce((s, p) => s + cents(p.amount), 0)
+  const finalState = order.status === 'finalizada' || order.status === 'cancelada'
+  const closed = isAdmin && order.status === 'finalizada' && paidC > 0 && totalC <= paidC
 
   return (
     <>
@@ -75,10 +84,21 @@ export default function OrderDetail() {
             {orderNo(order.order_number)} <Badge value={order.status} />
           </h1>
         </div>
-        <button className="ghost" onClick={() => setEditOrder(true)}>
-          Editar orden
-        </button>
+        {!closed && (
+          <button className="ghost" onClick={() => setEditOrder(true)}>
+            Editar orden
+          </button>
+        )}
       </div>
+
+      {closed && (
+        <div className="closed-banner">
+          <b>Orden cerrada:</b> está finalizada y cobrada por completo. Solo se puede consultar el resumen de trabajos, repuestos y cobros.
+        </div>
+      )}
+      {isAdmin && order.status === 'finalizada' && !closed && (
+        <div className="info-box">Orden finalizada. Se cerrará automáticamente cuando el cobro esté completo.</div>
+      )}
 
       <div className="card">
         <dl className="kv" style={{ margin: 0 }}>
@@ -109,19 +129,20 @@ export default function OrderDetail() {
         </dl>
       </div>
 
-      <ItemsSection orderId={order.id} items={items} assigns={assigns} techs={techs} isAdmin={isAdmin} reload={load} />
+      <ItemsSection orderId={order.id} items={items} assigns={assigns} techs={techs} isAdmin={isAdmin} finalState={finalState} closed={closed} reload={load} />
 
       {isAdmin && (
         <>
-          <PartsSection orderId={order.id} parts={parts} items={items} techs={techs} total={partsTotal} reload={load} />
-          <PaymentsSection orderId={order.id} payments={payments} total={total} paid={paid} fixed={order.total_amount != null} reload={load} />
+          <PartsSection orderId={order.id} parts={parts} items={items} techs={techs} totalC={partsC} locked={closed} reload={load} />
+          <CostsSection items={items} assigns={assigns} costs={costs} locked={closed} reload={load} />
+          <PaymentsSection orderId={order.id} payments={payments} partsC={partsC} costsC={costsC} paidC={paidC} locked={closed} reload={load} />
           <ReportSection orderId={order.id} initial={recs} />
         </>
       )}
 
       <div className="card">
         <h2>Documentos de la orden</h2>
-        <Attachments orderId={order.id} canUpload canDelete={isAdmin} />
+        <Attachments orderId={order.id} canUpload canDelete={isAdmin && !closed} />
       </div>
 
       {editOrder && (
@@ -145,18 +166,15 @@ function EditOrder({ order, isAdmin, onClose, onSaved }: { order: WorkOrder; isA
   const [problem, setProblem] = useState(order.reported_problem)
   const [notes, setNotes] = useState(order.notes ?? '')
   const [status, setStatus] = useState(order.status)
-  const [totalAmt, setTotalAmt] = useState(order.total_amount != null ? String(order.total_amount) : '')
   const [busy, setBusy] = useState(false)
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     if (isAdmin && status === 'cancelada' && order.status !== 'cancelada' && !confirmar('¿Cancelar esta orden?')) return
+    if (isAdmin && status === 'finalizada' && order.status !== 'finalizada' && !confirmar('¿Finalizar la orden? Los técnicos ya no podrán modificar sus trabajos.')) return
     setBusy(true)
     const payload: Record<string, unknown> = { reported_problem: problem.trim(), notes: notes.trim() || null }
-    if (isAdmin) {
-      payload.status = status
-      payload.total_amount = totalAmt.trim() === '' ? null : Number(totalAmt)
-    }
+    if (isAdmin) payload.status = status
     const { error } = await supabase.from('work_orders').update(payload).eq('id', order.id)
     setBusy(false)
     if (error) return toast.error(errMsg(error))
@@ -174,20 +192,15 @@ function EditOrder({ order, isAdmin, onClose, onSaved }: { order: WorkOrder; isA
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         {isAdmin && (
-          <div className="row">
-            <Field label="Estado de la orden" hint="Para finalizar, todos los trabajos deben estar finalizados.">
-              <select value={status} onChange={(e) => setStatus(e.target.value)}>
-                {Object.entries(ORDER_STATUS).map(([k, v]) => (
-                  <option key={k} value={k}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Importe total a cobrar" hint="Si lo dejas vacío, se usa la suma de repuestos.">
-              <input type="number" min="0" step="0.01" value={totalAmt} onChange={(e) => setTotalAmt(e.target.value)} />
-            </Field>
-          </div>
+          <Field label="Estado de la orden" hint="Para finalizar, todos los trabajos deben estar finalizados. Al finalizar, los técnicos ya no pueden modificar sus trabajos.">
+            <select value={status} onChange={(e) => setStatus(e.target.value)}>
+              {Object.entries(ORDER_STATUS).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v}
+                </option>
+              ))}
+            </select>
+          </Field>
         )}
         <div className="modal-foot">
           <button type="button" className="ghost" onClick={onClose}>
@@ -207,6 +220,8 @@ function ItemsSection({
   assigns,
   techs,
   isAdmin,
+  finalState,
+  closed,
   reload,
 }: {
   orderId: string
@@ -214,11 +229,16 @@ function ItemsSection({
   assigns: Assignment[]
   techs: Profile[]
   isAdmin: boolean
+  finalState: boolean
+  closed: boolean
   reload: () => Promise<void>
 }) {
   const toast = useToast()
   const [form, setForm] = useState<{ item: WorkItem | null } | null>(null)
   const [pick, setPick] = useState<Record<string, string>>({})
+  const canAdd = isAdmin && !finalState
+  const canAssign = isAdmin && !finalState
+  const canEdit = isAdmin && !closed
 
   const assign = async (itemId: string) => {
     const tech = pick[itemId]
@@ -242,10 +262,10 @@ function ItemsSection({
     <div className="card">
       <div className="page-head" style={{ marginBottom: 10 }}>
         <h2>Trabajos</h2>
-        {isAdmin && <button onClick={() => setForm({ item: null })}>Agregar trabajo</button>}
+        {canAdd && <button onClick={() => setForm({ item: null })}>Agregar trabajos</button>}
       </div>
       {items.length === 0 ? (
-        <Empty text={isAdmin ? 'Aún no hay trabajos. Agrega el primero para poder asignar técnicos.' : 'Aún no hay trabajos en esta orden.'} />
+        <Empty text={canAdd ? 'Aún no hay trabajos. Agrega el primero para poder asignar técnicos.' : 'No hay trabajos en esta orden.'} />
       ) : (
         items.map((it) => {
           const mine = assigns.filter((a) => a.item_id === it.id)
@@ -261,7 +281,7 @@ function ItemsSection({
                 </div>
                 <div className="actions">
                   <Badge value={it.status} />
-                  {isAdmin && (
+                  {canEdit && (
                     <button className="small ghost" onClick={() => setForm({ item: it })}>
                       Editar
                     </button>
@@ -286,7 +306,7 @@ function ItemsSection({
                     </div>
                   </div>
                   <Badge value={a.status} />
-                  {isAdmin && (
+                  {isAdmin && !closed && (
                     <button className="small ghost" onClick={() => void unassign(a)}>
                       Quitar
                     </button>
@@ -304,7 +324,7 @@ function ItemsSection({
                   ))}
                 </details>
               )}
-              {isAdmin && (
+              {canAssign && (
                 <div className="assign-row">
                   <select
                     className="grow"
@@ -352,26 +372,49 @@ function ItemForm({ orderId, item, onClose, onSaved }: { orderId: string; item: 
   const [result, setResult] = useState(item?.final_result ?? '')
   const [busy, setBusy] = useState(false)
 
+  const lines = description
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean)
+
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true)
-    const payload = { description: description.trim(), notes: notes.trim() || null, final_result: result.trim() || null }
-    const { error } = item
-      ? await supabase.from('work_items').update(payload).eq('id', item.id)
-      : await supabase.from('work_items').insert({ ...payload, order_id: orderId })
+    let error
+    if (item) {
+      const r = await supabase
+        .from('work_items')
+        .update({ description: lines.join(' ') || description.trim(), notes: notes.trim() || null, final_result: result.trim() || null })
+        .eq('id', item.id)
+      error = r.error
+    } else {
+      // Cada línea es un trabajo independiente (y se cobra por separado).
+      const r = await supabase
+        .from('work_items')
+        .insert(lines.map((d) => ({ order_id: orderId, description: d, notes: notes.trim() || null })))
+      error = r.error
+    }
     setBusy(false)
     if (error) return toast.error(errMsg(error))
-    toast.ok(item ? 'Trabajo actualizado.' : 'Trabajo agregado.')
+    toast.ok(item ? 'Trabajo actualizado.' : lines.length === 1 ? 'Trabajo agregado.' : `${lines.length} trabajos agregados.`)
     onSaved()
   }
 
   return (
-    <Modal title={item ? 'Editar trabajo' : 'Nuevo trabajo'} onClose={onClose}>
+    <Modal title={item ? 'Editar trabajo' : 'Nuevos trabajos'} onClose={onClose}>
       <form onSubmit={submit}>
-        <Field label="Descripción del trabajo">
-          <textarea required value={description} onChange={(e) => setDescription(e.target.value)} />
+        <Field
+          label="Descripción del trabajo"
+          hint={item ? undefined : 'Escribe un trabajo por línea (Enter para saltar de línea). Cada línea será un trabajo independiente y se cobrará por separado.'}
+        >
+          <textarea required rows={item ? 3 : 6} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
-        <Field label="Instrucciones u observaciones" hint="Lo verán los técnicos asignados.">
+        {!item && lines.length > 0 && (
+          <div className="info-box">
+            Se {lines.length === 1 ? 'creará 1 trabajo' : `crearán ${lines.length} trabajos independientes`}.
+          </div>
+        )}
+        <Field label="Instrucciones u observaciones" hint={item ? 'Las verán los técnicos asignados.' : 'Se aplican a todos los trabajos que se creen. Las verán los técnicos asignados.'}>
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
         {item && (
@@ -383,7 +426,7 @@ function ItemForm({ orderId, item, onClose, onSaved }: { orderId: string; item: 
           <button type="button" className="ghost" onClick={onClose}>
             Cancelar
           </button>
-          <button disabled={busy}>{busy ? 'Guardando…' : 'Guardar trabajo'}</button>
+          <button disabled={busy || lines.length === 0}>{busy ? 'Guardando…' : item ? 'Guardar trabajo' : 'Crear trabajos'}</button>
         </div>
       </form>
     </Modal>
@@ -396,44 +439,20 @@ function PartsSection({
   parts,
   items,
   techs,
-  total,
+  totalC,
+  locked,
   reload,
 }: {
   orderId: string
   parts: Part[]
   items: WorkItem[]
   techs: Profile[]
-  total: number
+  totalC: number
+  locked: boolean
   reload: () => Promise<void>
 }) {
   const toast = useToast()
-  const [open, setOpen] = useState(false)
-  const [description, setDescription] = useState('')
-  const [quantity, setQuantity] = useState('1')
-  const [price, setPrice] = useState('')
-  const [itemId, setItemId] = useState('')
-  const [techId, setTechId] = useState('')
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault()
-    const { error } = await supabase.from('parts_used').insert({
-      order_id: orderId,
-      item_id: itemId || null,
-      description: description.trim(),
-      quantity: Number(quantity),
-      unit_price: price.trim() === '' ? null : Number(price),
-      technician_id: techId || null,
-    })
-    if (error) return toast.error(errMsg(error))
-    toast.ok('Repuesto registrado.')
-    setOpen(false)
-    setDescription('')
-    setQuantity('1')
-    setPrice('')
-    setItemId('')
-    setTechId('')
-    await reload()
-  }
+  const [form, setForm] = useState<{ part: Part | null } | null>(null)
 
   const remove = async (p: Part) => {
     if (!confirmar(`¿Eliminar el repuesto "${p.description}"?`)) return
@@ -447,7 +466,7 @@ function PartsSection({
     <div className="card">
       <div className="page-head" style={{ marginBottom: 10 }}>
         <h2>Repuestos utilizados</h2>
-        <button onClick={() => setOpen(true)}>Registrar repuesto</button>
+        {!locked && <button onClick={() => setForm({ part: null })}>Agregar repuesto</button>}
       </div>
       {parts.length === 0 ? (
         <Empty text="No hay repuestos registrados." />
@@ -461,7 +480,7 @@ function PartsSection({
                 <th className="num">P. unitario</th>
                 <th className="num">Importe</th>
                 <th>Técnico</th>
-                <th></th>
+                {!locked && <th></th>}
               </tr>
             </thead>
             <tbody>
@@ -472,68 +491,235 @@ function PartsSection({
                   <td className="num">{p.unit_price != null ? money(p.unit_price) : '—'}</td>
                   <td className="num">{money(p.amount)}</td>
                   <td>{p.profiles?.full_name ?? '—'}</td>
-                  <td className="num">
-                    <button className="small ghost" onClick={() => void remove(p)}>
-                      Eliminar
-                    </button>
-                  </td>
+                  {!locked && (
+                    <td className="num">
+                      <div className="actions" style={{ justifyContent: 'flex-end' }}>
+                        <button className="small ghost" onClick={() => setForm({ part: p })}>
+                          Editar
+                        </button>
+                        <button className="small danger" onClick={() => void remove(p)}>
+                          Eliminar
+                        </button>
+                      </div>
+                    </td>
+                  )}
                 </tr>
               ))}
-              <tr>
+              <tr className="tot-row">
                 <td colSpan={3} className="num">
-                  <b>Total repuestos</b>
+                  Total repuestos
                 </td>
-                <td className="num">
-                  <b>{money(total)}</b>
-                </td>
-                <td colSpan={2}></td>
+                <td className="num">{money(totalC / 100)}</td>
+                <td colSpan={locked ? 1 : 2}></td>
               </tr>
             </tbody>
           </table>
         </div>
       )}
-      {open && (
-        <Modal title="Registrar repuesto" onClose={() => setOpen(false)}>
-          <form onSubmit={submit}>
-            <Field label="Descripción">
-              <input required value={description} onChange={(e) => setDescription(e.target.value)} />
-            </Field>
-            <div className="row">
-              <Field label="Cantidad">
-                <input required type="number" min="0.01" step="0.01" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
-              </Field>
-              <Field label="Precio unitario (opcional)">
-                <input type="number" min="0" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} />
-              </Field>
-            </div>
-            <Field label="Trabajo (opcional)">
-              <select value={itemId} onChange={(e) => setItemId(e.target.value)}>
-                <option value="">Toda la orden</option>
-                {items.map((i) => (
-                  <option key={i.id} value={i.id}>
-                    {i.description.slice(0, 60)}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <Field label="Técnico responsable (opcional)">
-              <select value={techId} onChange={(e) => setTechId(e.target.value)}>
-                <option value="">—</option>
-                {techs.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.full_name || t.email}
-                  </option>
-                ))}
-              </select>
-            </Field>
-            <div className="modal-foot">
-              <button type="button" className="ghost" onClick={() => setOpen(false)}>
-                Cancelar
-              </button>
-              <button>Guardar repuesto</button>
-            </div>
-          </form>
-        </Modal>
+      {form && (
+        <PartModal
+          orderId={orderId}
+          part={form.part}
+          items={items}
+          techs={techs}
+          onClose={() => setForm(null)}
+          onSaved={() => {
+            setForm(null)
+            void reload()
+          }}
+        />
+      )}
+    </div>
+  )
+}
+
+function PartModal({
+  orderId,
+  part,
+  items,
+  techs,
+  onClose,
+  onSaved,
+}: {
+  orderId: string
+  part: Part | null
+  items: WorkItem[]
+  techs: Profile[]
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const toast = useToast()
+  const [description, setDescription] = useState(part?.description ?? '')
+  const [quantity, setQuantity] = useState(part ? String(part.quantity) : '1')
+  const [price, setPrice] = useState(part?.unit_price != null ? String(part.unit_price) : '')
+  const [itemId, setItemId] = useState(part?.item_id ?? '')
+  const [techId, setTechId] = useState(part?.technician_id ?? '')
+  const [busy, setBusy] = useState(false)
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    const payload = {
+      item_id: itemId || null,
+      description: description.trim(),
+      quantity: Number(quantity),
+      unit_price: price.trim() === '' ? null : Number(price),
+      technician_id: techId || null,
+    }
+    const { error } = part
+      ? await supabase.from('parts_used').update(payload).eq('id', part.id)
+      : await supabase.from('parts_used').insert({ ...payload, order_id: orderId })
+    setBusy(false)
+    if (error) return toast.error(errMsg(error))
+    toast.ok(part ? 'Repuesto actualizado.' : 'Repuesto registrado.')
+    onSaved()
+  }
+
+  return (
+    <Modal title={part ? 'Editar repuesto' : 'Agregar repuesto'} onClose={onClose}>
+      <form onSubmit={submit}>
+        <Field label="Descripción">
+          <input required value={description} onChange={(e) => setDescription(e.target.value)} />
+        </Field>
+        <div className="row">
+          <Field label="Cantidad">
+            <input required type="number" min="0.01" step="0.01" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+          </Field>
+          <Field label="Precio unitario (opcional)">
+            <input type="number" min="0" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} />
+          </Field>
+        </div>
+        <Field label="Trabajo (opcional)">
+          <select value={itemId} onChange={(e) => setItemId(e.target.value)}>
+            <option value="">Toda la orden</option>
+            {items.map((i) => (
+              <option key={i.id} value={i.id}>
+                {i.description.slice(0, 60)}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Técnico responsable (opcional)">
+          <select value={techId} onChange={(e) => setTechId(e.target.value)}>
+            <option value="">—</option>
+            {techs.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.full_name || t.email}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <div className="modal-foot">
+          <button type="button" className="ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button disabled={busy}>{busy ? 'Guardando…' : 'Guardar repuesto'}</button>
+        </div>
+      </form>
+    </Modal>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+function CostsSection({
+  items,
+  assigns,
+  costs,
+  locked,
+  reload,
+}: {
+  items: WorkItem[]
+  assigns: Assignment[]
+  costs: Record<string, number>
+  locked: boolean
+  reload: () => Promise<void>
+}) {
+  const toast = useToast()
+  const key = JSON.stringify([items.map((i) => i.id), costs])
+  const [vals, setVals] = useState<Record<string, string>>({})
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    const m: Record<string, string> = {}
+    for (const i of items) m[i.id] = costs[i.id] != null ? String(costs[i.id]) : ''
+    setVals(m)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key])
+
+  const dirty = items.filter((i) => cents(vals[i.id] || 0) !== cents(costs[i.id] ?? 0))
+  const totalC = items.reduce((s, i) => s + cents(vals[i.id] || 0), 0)
+
+  const techNames = (itemId: string) => {
+    const a = assigns.filter((x) => x.item_id === itemId)
+    const act = a.filter((x) => !x.unassigned_at)
+    const names = [...new Set((act.length ? act : a).map((x) => x.profiles?.full_name).filter(Boolean))]
+    return names.length ? names.join(', ') : '—'
+  }
+
+  const save = async () => {
+    setBusy(true)
+    const rows = dirty.map((i) => ({ item_id: i.id, amount: Number(vals[i.id] || 0) }))
+    const { error } = await supabase.from('item_costs').upsert(rows, { onConflict: 'item_id' })
+    setBusy(false)
+    if (error) return toast.error(errMsg(error))
+    toast.ok('Importes guardados.')
+    await reload()
+  }
+
+  return (
+    <div className="card">
+      <div className="page-head" style={{ marginBottom: 10 }}>
+        <h2>Costos por trabajo</h2>
+        {!locked && items.length > 0 && (
+          <button disabled={busy || dirty.length === 0} onClick={() => void save()}>
+            {busy ? 'Guardando…' : 'Guardar importes'}
+          </button>
+        )}
+      </div>
+      {items.length === 0 ? (
+        <Empty text="Agrega trabajos para asignarles un importe." />
+      ) : (
+        <div className="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Descripción</th>
+                <th>Técnico</th>
+                <th className="num">Importe</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((i) => (
+                <tr key={i.id}>
+                  <td>{i.description}</td>
+                  <td>{techNames(i.id)}</td>
+                  <td className="num">
+                    {locked ? (
+                      money(costs[i.id] ?? 0)
+                    ) : (
+                      <input
+                        className="money-in"
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        placeholder="0.00"
+                        value={vals[i.id] ?? ''}
+                        onChange={(e) => setVals((v) => ({ ...v, [i.id]: e.target.value }))}
+                        aria-label={`Importe de ${i.description}`}
+                      />
+                    )}
+                  </td>
+                </tr>
+              ))}
+              <tr className="tot-row">
+                <td colSpan={2} className="num">
+                  Total
+                </td>
+                <td className="num">{money(totalC / 100)}</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       )}
     </div>
   )
@@ -543,16 +729,18 @@ function PartsSection({
 function PaymentsSection({
   orderId,
   payments,
-  total,
-  paid,
-  fixed,
+  partsC,
+  costsC,
+  paidC,
+  locked,
   reload,
 }: {
   orderId: string
   payments: Payment[]
-  total: number
-  paid: number
-  fixed: boolean
+  partsC: number
+  costsC: number
+  paidC: number
+  locked: boolean
   reload: () => Promise<void>
 }) {
   const toast = useToast()
@@ -562,17 +750,23 @@ function PaymentsSection({
   const [amount, setAmount] = useState('')
   const [method, setMethod] = useState('efectivo')
   const [notes, setNotes] = useState('')
-  const balance = Math.max(total - paid, 0)
+  const totalC = partsC + costsC
+  const pendingC = Math.max(totalC - paidC, 0)
+
+  const openModal = () => {
+    setAmount(pendingC > 0 ? (pendingC / 100).toFixed(2) : '')
+    setOpen(true)
+  }
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
+    if (pendingC > 0 && cents(amount) > pendingC && !confirmar(`El importe supera el saldo pendiente (${money(pendingC / 100)}). ¿Registrar de todos modos?`)) return
     const { error } = await supabase
       .from('payments')
       .insert({ order_id: orderId, payment_date: date, amount: Number(amount), method, notes: notes.trim() || null })
     if (error) return toast.error(errMsg(error))
     toast.ok('Pago registrado.')
     setOpen(false)
-    setAmount('')
     setNotes('')
     await reload()
   }
@@ -581,19 +775,21 @@ function PaymentsSection({
     <div className="card">
       <div className="page-head" style={{ marginBottom: 10 }}>
         <h2>Cobros y pagos</h2>
-        <button onClick={() => setOpen(true)}>Registrar pago</button>
+        {!locked && <button onClick={openModal}>Registrar pago</button>}
       </div>
       <div className="grid stats" style={{ marginBottom: 14 }}>
         <div className="stat">
-          <div className="n">{money(total)}</div>
-          <div className="l">{fixed ? 'Importe total' : 'Total (suma de repuestos)'}</div>
+          <div className="n">{money(totalC / 100)}</div>
+          <div className="l">
+            Total ({money(partsC / 100)} repuestos + {money(costsC / 100)} trabajos)
+          </div>
         </div>
         <div className="stat good">
-          <div className="n">{money(paid)}</div>
+          <div className="n">{money(paidC / 100)}</div>
           <div className="l">Pagado</div>
         </div>
-        <div className={`stat ${balance > 0 ? 'warn' : 'good'}`}>
-          <div className="n">{money(balance)}</div>
+        <div className={`stat ${pendingC > 0 ? 'warn' : 'good'}`}>
+          <div className="n">{money(pendingC / 100)}</div>
           <div className="l">Saldo pendiente</div>
         </div>
       </div>
@@ -630,10 +826,17 @@ function PaymentsSection({
               <Field label="Fecha">
                 <input type="date" required value={date} onChange={(e) => setDate(e.target.value)} />
               </Field>
-              <Field label="Importe">
+              <Field label={`Importe (${money(0).split(' ')[0]})`}>
                 <input type="number" required min="0.01" step="0.01" value={amount} onChange={(e) => setAmount(e.target.value)} />
               </Field>
             </div>
+            {pendingC > 0 && (
+              <div className="actions" style={{ marginBottom: 12 }}>
+                <button type="button" className="small ghost" onClick={() => setAmount((pendingC / 100).toFixed(2))}>
+                  Pagar el saldo total: {money(pendingC / 100)}
+                </button>
+              </div>
+            )}
             <Field label="Método de pago">
               <select value={method} onChange={(e) => setMethod(e.target.value)}>
                 {Object.entries(PAY_METHODS).map(([k, v]) => (

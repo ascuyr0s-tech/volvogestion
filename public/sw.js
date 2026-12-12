@@ -1,6 +1,6 @@
 /* Service worker del taller: permite instalar la app y abrirla rápido.
    Nunca guarda datos de Supabase (solo archivos de la propia aplicación). */
-const CACHE = 'taller-v1'
+const CACHE = 'taller-v2'
 const SHELL = ['/', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png']
 
 self.addEventListener('install', (event) => {

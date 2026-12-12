@@ -3,7 +3,7 @@ import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
 import Attachments from '../components/Attachments'
-import { Badge, Empty, Field, Loading, confirmar } from '../components/ui'
+import { Badge, Empty, Field, Loading, Modal, confirmar } from '../components/ui'
 import { dateShort, errMsg, money, orderNo } from '../lib/format'
 import type { MyJob, Part } from '../types'
 
@@ -56,7 +56,14 @@ export default function MyJobs() {
       {shown.length === 0 ? (
         <Empty text="No tienes trabajos asignados. Cuando el administrador te asigne uno, aparecerá aquí." />
       ) : (
-        shown.map((j) => <JobCard key={j.assignment_id} job={j} reload={load} />)
+        <>
+          <p className="muted" style={{ marginTop: 0 }}>
+            Toca un trabajo para ver sus opciones.
+          </p>
+          {shown.map((j) => (
+            <JobCard key={j.assignment_id} job={j} reload={load} />
+          ))}
+        </>
       )}
     </>
   )
@@ -65,20 +72,25 @@ export default function MyJobs() {
 function JobCard({ job, reload }: { job: MyJob; reload: () => Promise<void> }) {
   const { profile } = useAuth()
   const toast = useToast()
+  const [open, setOpen] = useState(false)
   const [notes, setNotes] = useState(job.assignment_notes ?? '')
   const [result, setResult] = useState(job.result ?? '')
   const [parts, setParts] = useState<Part[]>([])
   const [showParts, setShowParts] = useState(false)
   const [showDocs, setShowDocs] = useState(false)
+  const [editPart, setEditPart] = useState<Part | null>(null)
   const [busy, setBusy] = useState(false)
+
+  const locked = job.order_status === 'finalizada'
+  const done = job.status === 'finalizado'
 
   const loadParts = useCallback(async () => {
     const { data } = await supabase.from('parts_used').select('*').eq('item_id', job.item_id).order('created_at')
     setParts((data as Part[]) ?? [])
   }, [job.item_id])
   useEffect(() => {
-    void loadParts()
-  }, [loadParts])
+    if (open) void loadParts()
+  }, [open, loadParts])
 
   const save = async (status?: string) => {
     if (status === 'finalizado' && !confirmar('¿Marcar este trabajo como finalizado?')) return
@@ -92,119 +104,211 @@ function JobCard({ job, reload }: { job: MyJob; reload: () => Promise<void> }) {
     await reload()
   }
 
-  const done = job.status === 'finalizado'
+  const removePart = async (p: Part) => {
+    if (!confirmar(`¿Eliminar el repuesto "${p.description}"?`)) return
+    const { error } = await supabase.from('parts_used').delete().eq('id', p.id)
+    if (error) return toast.error(errMsg(error))
+    toast.ok('Repuesto eliminado.')
+    await loadParts()
+  }
+
+  const partsTable = (editable: boolean) =>
+    parts.length > 0 && (
+      <div className="table-wrap" style={{ marginBottom: 10 }}>
+        <table>
+          <thead>
+            <tr>
+              <th>Descripción</th>
+              <th className="num">Cant.</th>
+              {!editable && <th className="num">Importe</th>}
+              {editable && <th></th>}
+            </tr>
+          </thead>
+          <tbody>
+            {parts.map((p) => (
+              <tr key={p.id}>
+                <td>{p.description}</td>
+                <td className="num">{p.quantity}</td>
+                {!editable && <td className="num">{p.unit_price != null ? money(p.amount) : '—'}</td>}
+                {editable && (
+                  <td className="num">
+                    {p.technician_id === profile?.id && (
+                      <div className="actions" style={{ justifyContent: 'flex-end' }}>
+                        <button className="small ghost" onClick={() => setEditPart(p)}>
+                          Editar
+                        </button>
+                        <button className="small danger" onClick={() => void removePart(p)}>
+                          Eliminar
+                        </button>
+                      </div>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    )
 
   return (
-    <div className={`job-card ${done ? 'done' : ''}`}>
-      <div className="item-head">
-        <div>
-          <span className="plate">{job.plate}</span> <span className="muted">{[job.brand, job.model].filter(Boolean).join(' ')}</span>
-          <div className="muted" style={{ marginTop: 4 }}>
-            Orden {orderNo(job.order_number)} · Asignado {dateShort(job.assigned_at)}
-          </div>
-        </div>
+    <div className={`job-card ${done ? 'done' : ''} ${open ? 'open' : ''}`}>
+      <button className="job-summary" onClick={() => setOpen((v) => !v)} aria-expanded={open}>
+        <span className="plate">{job.plate}</span>
+        <span className="desc">
+          <b>{job.item_description}</b>
+          <span className="muted">
+            {orderNo(job.order_number)} · {[job.brand, job.model].filter(Boolean).join(' ') || 'Camión'}
+          </span>
+        </span>
         <Badge value={job.status} />
-      </div>
-      <h3 style={{ marginTop: 12 }}>{job.item_description}</h3>
-      {job.item_notes && (
-        <div className="info-box" style={{ marginTop: 8 }}>
-          <b>Instrucciones:</b> {job.item_notes}
-        </div>
-      )}
-      <Field label="Observaciones">
-        <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
-      </Field>
-      <Field label="Resultado de la reparación">
-        <textarea value={result} onChange={(e) => setResult(e.target.value)} />
-      </Field>
-      <div className="actions">
-        <button className="ghost" disabled={busy} onClick={() => void save()}>
-          Guardar notas
-        </button>
-        {job.status === 'asignado' && (
-          <button disabled={busy} onClick={() => void save('en_proceso')}>
-            Iniciar trabajo
-          </button>
-        )}
-        {job.status === 'en_proceso' && (
-          <button disabled={busy} onClick={() => void save('finalizado')}>
-            Marcar como finalizado
-          </button>
-        )}
-        {done && (
-          <button className="ghost" disabled={busy} onClick={() => void save('en_proceso')}>
-            Reabrir
-          </button>
-        )}
-        <button className="ghost" onClick={() => setShowParts((v) => !v)}>
-          Repuestos ({parts.length})
-        </button>
-        <button className="ghost" onClick={() => setShowDocs((v) => !v)}>
-          Documentos
-        </button>
-      </div>
+        <span className="chev" aria-hidden>
+          ›
+        </span>
+      </button>
 
-      {showParts && (
-        <div style={{ marginTop: 14 }}>
-          <h3>Repuestos utilizados</h3>
-          {parts.length > 0 && (
-            <div className="table-wrap" style={{ marginBottom: 10 }}>
-              <table>
-                <thead>
-                  <tr>
-                    <th>Descripción</th>
-                    <th className="num">Cant.</th>
-                    <th className="num">P. unitario</th>
-                    <th className="num">Importe</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {parts.map((p) => (
-                    <tr key={p.id}>
-                      <td>{p.description}</td>
-                      <td className="num">{p.quantity}</td>
-                      <td className="num">{p.unit_price != null ? money(p.unit_price) : '—'}</td>
-                      <td className="num">{money(p.amount)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+      {open && (
+        <div className="job-body">
+          <div className="muted" style={{ margin: '10px 0' }}>
+            Asignado {dateShort(job.assigned_at)}
+            {job.started_at ? ` · Iniciado ${dateShort(job.started_at)}` : ''}
+            {job.finished_at ? ` · Finalizado ${dateShort(job.finished_at)}` : ''}
+          </div>
+          {job.item_notes && (
+            <div className="info-box">
+              <b>Instrucciones:</b> {job.item_notes}
             </div>
           )}
-          <PartForm itemId={job.item_id} orderId={job.order_id} techId={profile!.id} onSaved={loadParts} />
+
+          {locked ? (
+            <>
+              <div className="locked-note">El administrador ya finalizó este trabajo. Ya no se puede modificar; solo puedes consultar el resumen.</div>
+              <h3>Observaciones</h3>
+              <p className="summary-text">{job.assignment_notes || '—'}</p>
+              <h3>Resultado de la reparación</h3>
+              <p className="summary-text">{job.result || '—'}</p>
+              <h3>Repuestos utilizados</h3>
+              {parts.length === 0 ? <p className="muted">Sin repuestos registrados.</p> : partsTable(false)}
+              <div className="actions">
+                <button className="ghost" onClick={() => setShowDocs((v) => !v)}>
+                  Documentos
+                </button>
+              </div>
+              {showDocs && (
+                <div style={{ marginTop: 12 }}>
+                  <Attachments orderId={job.order_id} canUpload={false} canDelete={false} />
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <Field label="Observaciones">
+                <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
+              </Field>
+              <Field label="Resultado de la reparación">
+                <textarea value={result} onChange={(e) => setResult(e.target.value)} />
+              </Field>
+              <div className="actions">
+                <button className="ghost" disabled={busy} onClick={() => void save()}>
+                  Guardar notas
+                </button>
+                {job.status === 'asignado' && (
+                  <button disabled={busy} onClick={() => void save('en_proceso')}>
+                    Iniciar trabajo
+                  </button>
+                )}
+                {job.status === 'en_proceso' && (
+                  <button disabled={busy} onClick={() => void save('finalizado')}>
+                    Marcar como finalizado
+                  </button>
+                )}
+                {done && (
+                  <button className="ghost" disabled={busy} onClick={() => void save('en_proceso')}>
+                    Reabrir
+                  </button>
+                )}
+                <button className="ghost" onClick={() => setShowParts((v) => !v)}>
+                  Repuestos ({parts.length})
+                </button>
+                <button className="ghost" onClick={() => setShowDocs((v) => !v)}>
+                  Documentos
+                </button>
+              </div>
+
+              {showParts && (
+                <div style={{ marginTop: 14 }}>
+                  <h3>Repuestos utilizados</h3>
+                  {partsTable(true)}
+                  <PartEditor itemId={job.item_id} orderId={job.order_id} techId={profile!.id} onSaved={loadParts} />
+                </div>
+              )}
+              {showDocs && (
+                <div style={{ marginTop: 14 }}>
+                  <h3>Documentos de la orden</h3>
+                  <Attachments orderId={job.order_id} canUpload canDelete={false} />
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
-      {showDocs && (
-        <div style={{ marginTop: 14 }}>
-          <h3>Documentos de la orden</h3>
-          <Attachments orderId={job.order_id} canUpload canDelete={false} />
-        </div>
+
+      {editPart && (
+        <Modal title="Editar repuesto" onClose={() => setEditPart(null)}>
+          <PartEditor
+            itemId={job.item_id}
+            orderId={job.order_id}
+            techId={profile!.id}
+            part={editPart}
+            onCancel={() => setEditPart(null)}
+            onSaved={async () => {
+              setEditPart(null)
+              await loadParts()
+            }}
+          />
+        </Modal>
       )}
     </div>
   )
 }
 
-function PartForm({ itemId, orderId, techId, onSaved }: { itemId: string; orderId: string; techId: string; onSaved: () => Promise<void> }) {
+function PartEditor({
+  itemId,
+  orderId,
+  techId,
+  part,
+  onSaved,
+  onCancel,
+}: {
+  itemId: string
+  orderId: string
+  techId: string
+  part?: Part
+  onSaved: () => Promise<void>
+  onCancel?: () => void
+}) {
   const toast = useToast()
-  const [description, setDescription] = useState('')
-  const [quantity, setQuantity] = useState('1')
-  const [price, setPrice] = useState('')
+  const [description, setDescription] = useState(part?.description ?? '')
+  const [quantity, setQuantity] = useState(part ? String(part.quantity) : '1')
+  const [price, setPrice] = useState(part?.unit_price != null ? String(part.unit_price) : '')
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    const { error } = await supabase.from('parts_used').insert({
-      order_id: orderId,
-      item_id: itemId,
-      technician_id: techId,
+    const payload = {
       description: description.trim(),
       quantity: Number(quantity),
       unit_price: price.trim() === '' ? null : Number(price),
-    })
+    }
+    const { error } = part
+      ? await supabase.from('parts_used').update(payload).eq('id', part.id)
+      : await supabase.from('parts_used').insert({ ...payload, order_id: orderId, item_id: itemId, technician_id: techId })
     if (error) return toast.error(errMsg(error))
-    toast.ok('Repuesto registrado.')
-    setDescription('')
-    setQuantity('1')
-    setPrice('')
+    toast.ok(part ? 'Repuesto actualizado.' : 'Repuesto registrado.')
+    if (!part) {
+      setDescription('')
+      setQuantity('1')
+      setPrice('')
+    }
     await onSaved()
   }
 
@@ -221,7 +325,14 @@ function PartForm({ itemId, orderId, techId, onSaved }: { itemId: string; orderI
           <input type="number" min="0" step="0.01" value={price} onChange={(e) => setPrice(e.target.value)} />
         </Field>
       </div>
-      <button>Agregar repuesto</button>
+      <div className="actions">
+        <button>{part ? 'Guardar cambios' : 'Agregar repuesto'}</button>
+        {onCancel && (
+          <button type="button" className="ghost" onClick={onCancel}>
+            Cancelar
+          </button>
+        )}
+      </div>
     </form>
   )
 }

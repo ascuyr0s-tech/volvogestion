@@ -42,10 +42,19 @@ a:hover { text-decoration: underline; }
 .brand span { font-size: .82rem; color: #8d9aaa; }
 .nav { padding: 10px 0; overflow-y: auto; flex: 1; }
 .nav a {
-  display: block; padding: 11px 20px; color: var(--side-ink); border-left: 4px solid transparent; font-weight: 500;
+  position: relative; display: block; padding: 12px 20px 12px 38px; color: var(--side-ink);
+  border-left: 5px solid transparent; font-weight: 500;
+}
+.nav a::before {
+  content: ''; position: absolute; left: 18px; top: 50%; width: 10px; height: 10px; border-radius: 50%;
+  background: var(--c); transform: translateY(-50%);
 }
 .nav a:hover { background: #1f2c38; text-decoration: none; color: #fff; }
-.nav a.active { background: #1f2c38; color: #fff; border-left-color: var(--amber); }
+.nav a.active {
+  background: color-mix(in srgb, var(--c) 32%, #17212b); color: #fff; font-weight: 600; border-left-color: var(--c);
+}
+.nav a.active::before { box-shadow: 0 0 0 3px rgba(255, 255, 255, .85); }
+.page-head h1 { border-left: 7px solid var(--section, var(--accent)); padding-left: 12px; }
 .userbox { padding: 14px 20px; border-top: 1px solid #2a3846; font-size: .9rem; }
 .userbox b { color: #fff; display: block; }
 .userbox button { margin-top: 10px; }
@@ -172,3 +181,21 @@ tr.click:hover td { background: #f6f8f4; }
   .content { padding: 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---------- trabajos del técnico (desplegables) ---------- */
+.job-card { padding: 0; overflow: hidden; }
+.job-summary {
+  width: 100%; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; text-align: left;
+  background: transparent; color: var(--ink); border: none; border-radius: 0; padding: 14px 18px; min-height: 64px; font-weight: 500;
+}
+.job-summary:hover:not(:disabled) { background: #f4f6f2; }
+.job-summary .desc { flex: 1 1 220px; min-width: 0; }
+.job-summary .desc b { display: block; }
+.job-summary .chev { font-size: 1.2rem; transition: transform .15s; color: var(--muted); }
+.job-card.open .job-summary .chev { transform: rotate(90deg); }
+.job-body { padding: 4px 18px 18px; border-top: 1px solid var(--line); }
+.locked-note { background: #e9ebe7; border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 12px; margin: 12px 0; }
+.summary-text { white-space: pre-wrap; margin: 0 0 10px; }
+.closed-banner { background: #dcf1e4; border: 1px solid #aedcc1; color: #145a33; padding: 12px 14px; border-radius: var(--radius); margin-bottom: 16px; }
+.tot-row td { background: #f1f3ee; font-weight: 700; }
+input.money-in { max-width: 150px; text-align: right; }

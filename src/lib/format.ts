@@ -1,7 +1,7 @@
 import { BRAND } from './brand'
 
 export const money = (n: number | null | undefined) =>
-  `${BRAND.currency} ${Number(n ?? 0).toLocaleString('es', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  `${BRAND.currency} ${Number(n ?? 0).toLocaleString('es-BO', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
 export const dateShort = (d: string | null | undefined) =>
   d ? new Date(d).toLocaleDateString('es', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '—'
@@ -50,3 +50,6 @@ export const errMsg = (e: unknown): string => {
   if (m.includes('duplicate key')) return 'Ese registro ya existe.'
   return m
 }
+
+// Importes en centavos (evita errores de decimales al comparar totales).
+export const cents = (n: number | string | null | undefined) => Math.round(Number(n ?? 0) * 100)
