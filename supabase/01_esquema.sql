@@ -820,17 +820,19 @@ revoke all on function public.order_is_final(uuid)  from public, anon;
 revoke all on function public.order_is_closed(uuid) from public, anon;
 
 -- ---------------------------------------------------------------------
--- MEJORAS v3: eliminar trabajos que nunca fueron asignados
+-- MEJORAS v3: eliminar trabajos sin técnicos asignados
 -- ---------------------------------------------------------------------
 create or replace function public.tg_work_items_before_delete()
 returns trigger language plpgsql security definer set search_path = public as $$
 begin
-  if exists (select 1 from public.work_assignments where item_id = old.id) then
-    raise exception 'No se puede eliminar un trabajo que ya fue asignado a un técnico.';
+  if exists (select 1 from public.work_assignments where item_id = old.id and unassigned_at is null) then
+    raise exception 'Primero quita a todos los técnicos asignados a este trabajo.';
   end if;
   if exists (select 1 from public.parts_used where item_id = old.id) then
     raise exception 'No se puede eliminar: el trabajo tiene repuestos registrados.';
   end if;
+  -- Se eliminan también las asignaciones anteriores (técnicos que ya fueron quitados)
+  delete from public.work_assignments where item_id = old.id;
   delete from public.item_costs where item_id = old.id;
   return old;
 end $$;

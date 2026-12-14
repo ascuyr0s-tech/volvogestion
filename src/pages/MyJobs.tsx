@@ -79,6 +79,7 @@ function JobCard({ job, reload }: { job: MyJob; reload: () => Promise<void> }) {
   const [showParts, setShowParts] = useState(false)
   const [showDocs, setShowDocs] = useState(false)
   const [editPart, setEditPart] = useState<Part | null>(null)
+  const [qtyPart, setQtyPart] = useState<Part | null>(null)
   const [busy, setBusy] = useState(false)
 
   const locked = job.order_status === 'finalizada'
@@ -134,6 +135,9 @@ function JobCard({ job, reload }: { job: MyJob; reload: () => Promise<void> }) {
                   <td className="num">
                     {p.technician_id === profile?.id && (
                       <div className="actions" style={{ justifyContent: 'flex-end' }}>
+                        <button className="small" onClick={() => setQtyPart(p)}>
+                          + Cantidad
+                        </button>
                         <button className="small ghost" onClick={() => setEditPart(p)}>
                           Editar
                         </button>
@@ -253,6 +257,18 @@ function JobCard({ job, reload }: { job: MyJob; reload: () => Promise<void> }) {
         </div>
       )}
 
+      {qtyPart && (
+        <Modal title="Añadir cantidad" onClose={() => setQtyPart(null)}>
+          <QtyForm
+            part={qtyPart}
+            onCancel={() => setQtyPart(null)}
+            onSaved={async () => {
+              setQtyPart(null)
+              await loadParts()
+            }}
+          />
+        </Modal>
+      )}
       {editPart && (
         <Modal title="Editar repuesto" onClose={() => setEditPart(null)}>
           <PartEditor
@@ -332,6 +348,43 @@ function PartEditor({
             Cancelar
           </button>
         )}
+      </div>
+    </form>
+  )
+}
+
+function QtyForm({ part, onSaved, onCancel }: { part: Part; onSaved: () => Promise<void>; onCancel: () => void }) {
+  const toast = useToast()
+  const [add, setAdd] = useState('1')
+  const n = Number(add)
+  const next = Math.round((Number(part.quantity) + (Number.isFinite(n) ? n : 0)) * 100) / 100
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    const { error } = await supabase.from('parts_used').update({ quantity: next }).eq('id', part.id)
+    if (error) return toast.error(errMsg(error))
+    toast.ok(`Cantidad actualizada: ${next}.`)
+    await onSaved()
+  }
+
+  return (
+    <form onSubmit={submit}>
+      <p style={{ marginTop: 0 }}>
+        <b>{part.description}</b>
+        <br />
+        <span className="muted">Cantidad actual: {part.quantity}</span>
+      </p>
+      <Field label="Cantidad a añadir">
+        <input required type="number" min="0.01" step="0.01" autoFocus value={add} onChange={(e) => setAdd(e.target.value)} />
+      </Field>
+      <div className="info-box">
+        Nueva cantidad: <b>{next}</b>
+      </div>
+      <div className="modal-foot">
+        <button type="button" className="ghost" onClick={onCancel}>
+          Cancelar
+        </button>
+        <button disabled={!(n > 0)}>Añadir</button>
       </div>
     </form>
   )

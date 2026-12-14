@@ -14,7 +14,7 @@ export async function buildRepairReport(orderId: string): Promise<Blob> {
     supabase.from('work_items').select('*').eq('order_id', orderId).order('created_at'),
     supabase
       .from('work_assignments')
-      .select('item_id, status, result, notes, profiles!technician_id(full_name), work_items!inner(order_id)')
+      .select('item_id, status, result, notes, unassigned_at, profiles!technician_id(full_name), work_items!inner(order_id)')
       .eq('work_items.order_id', orderId),
     supabase.from('parts_used').select('*').eq('order_id', orderId).order('created_at'),
     supabase.from('repair_reports').select('recommendations').eq('order_id', orderId).maybeSingle(),
@@ -28,7 +28,8 @@ export async function buildRepairReport(orderId: string): Promise<Blob> {
     : { data: [] as any[], error: null }
   if (costsRes.error) throw costsRes.error
   const costMap = new Map<string, number>((costsRes.data ?? []).map((c: any) => [c.item_id, Number(c.amount)]))
-  const assigns: any[] = as.data ?? []
+  // Solo técnicos que siguen asignados: los que fueron quitados de un trabajo no aparecen en el informe.
+  const assigns: any[] = ((as.data ?? []) as any[]).filter((x) => !x.unassigned_at)
   const parts: any[] = pt.data ?? []
 
   const doc = new jsPDF({ unit: 'mm', format: 'a4' })

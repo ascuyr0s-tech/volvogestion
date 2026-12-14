@@ -251,7 +251,9 @@ function ItemsSection({
   }
 
   const removeItem = async (it: WorkItem) => {
-    if (!confirmar(`¿Eliminar el trabajo "${it.description}"? Esta acción no se puede deshacer.`)) return
+    const hist = assigns.filter((a) => a.item_id === it.id).length
+    const extra = hist > 0 ? ' También se borrará el historial de los técnicos que fueron quitados.' : ''
+    if (!confirmar(`¿Eliminar el trabajo "${it.description}"?${extra} Esta acción no se puede deshacer.`)) return
     const { error } = await supabase.from('work_items').delete().eq('id', it.id)
     if (error) return toast.error(errMsg(error))
     toast.ok('Trabajo eliminado.')
@@ -294,7 +296,7 @@ function ItemsSection({
                       Editar
                     </button>
                   )}
-                  {canEdit && mine.length === 0 && it.status === 'pendiente_asignacion' && (
+                  {canEdit && active.length === 0 && it.status === 'pendiente_asignacion' && (
                     <button className="small danger" onClick={() => void removeItem(it)}>
                       Eliminar
                     </button>
@@ -544,6 +546,7 @@ function PartsSection({
 }) {
   const toast = useToast()
   const [form, setForm] = useState<{ part: Part | null } | null>(null)
+  const [qtyPart, setQtyPart] = useState<Part | null>(null)
 
   const remove = async (p: Part) => {
     if (!confirmar(`¿Eliminar el repuesto "${p.description}"?`)) return
@@ -585,6 +588,9 @@ function PartsSection({
                   {!locked && (
                     <td className="num">
                       <div className="actions" style={{ justifyContent: 'flex-end' }}>
+                        <button className="small" onClick={() => setQtyPart(p)}>
+                          + Cantidad
+                        </button>
                         <button className="small ghost" onClick={() => setForm({ part: p })}>
                           Editar
                         </button>
@@ -607,6 +613,16 @@ function PartsSection({
           </table>
         </div>
       )}
+      {qtyPart && (
+        <AddQuantityModal
+          part={qtyPart}
+          onClose={() => setQtyPart(null)}
+          onSaved={() => {
+            setQtyPart(null)
+            void reload()
+          }}
+        />
+      )}
       {form && (
         <PartModal
           orderId={orderId}
@@ -621,6 +637,54 @@ function PartsSection({
         />
       )}
     </div>
+  )
+}
+
+function AddQuantityModal({ part, onClose, onSaved }: { part: Part; onClose: () => void; onSaved: () => void }) {
+  const toast = useToast()
+  const [add, setAdd] = useState('1')
+  const [busy, setBusy] = useState(false)
+  const n = Number(add)
+  const next = Math.round((Number(part.quantity) + (Number.isFinite(n) ? n : 0)) * 100) / 100
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault()
+    setBusy(true)
+    const { error } = await supabase.from('parts_used').update({ quantity: next }).eq('id', part.id)
+    setBusy(false)
+    if (error) return toast.error(errMsg(error))
+    toast.ok(`Cantidad actualizada: ${next}.`)
+    onSaved()
+  }
+
+  return (
+    <Modal title="Añadir cantidad" onClose={onClose}>
+      <form onSubmit={submit}>
+        <p style={{ marginTop: 0 }}>
+          <b>{part.description}</b>
+          <br />
+          <span className="muted">Cantidad actual: {part.quantity}</span>
+        </p>
+        <Field label="Cantidad a añadir">
+          <input required type="number" min="0.01" step="0.01" autoFocus value={add} onChange={(e) => setAdd(e.target.value)} />
+        </Field>
+        <div className="info-box">
+          Nueva cantidad: <b>{next}</b>
+          {part.unit_price != null && (
+            <>
+              {' '}
+              · Importe: <b>{money(next * Number(part.unit_price))}</b>
+            </>
+          )}
+        </div>
+        <div className="modal-foot">
+          <button type="button" className="ghost" onClick={onClose}>
+            Cancelar
+          </button>
+          <button disabled={busy || !(n > 0)}>{busy ? 'Guardando…' : 'Añadir'}</button>
+        </div>
+      </form>
+    </Modal>
   )
 }
 
@@ -741,9 +805,8 @@ function CostsSection({
   const totalC = items.reduce((s, i) => s + cents(vals[i.id] || 0), 0)
 
   const techNames = (itemId: string) => {
-    const a = assigns.filter((x) => x.item_id === itemId)
-    const act = a.filter((x) => !x.unassigned_at)
-    const names = [...new Set((act.length ? act : a).map((x) => x.profiles?.full_name).filter(Boolean))]
+    const act = assigns.filter((x) => x.item_id === itemId && !x.unassigned_at)
+    const names = [...new Set(act.map((x) => x.profiles?.full_name).filter(Boolean))]
     return names.length ? names.join(', ') : '—'
   }
 

@@ -96,4 +96,6 @@ Los administradores que ya existen siguen entrando con su correo.
 
 ## Trabajos
 - Al crear trabajos, cada línea es un trabajo independiente y puedes elegir el técnico de cada uno (o uno para todos).
-- Solo se pueden eliminar los trabajos que nunca fueron asignados a un técnico y no tienen repuestos.
+- Un trabajo se puede eliminar mientras no tenga técnicos asignados (si quitaste a todos, el botón Eliminar vuelve a aparecer) y no tenga repuestos. Al eliminarlo se borra también el historial de los técnicos que fueron quitados.
+- El informe PDF muestra solo a los técnicos que siguen asignados; los que fueron quitados de un trabajo no aparecen.
+- En Repuestos, el botón **+ Cantidad** suma unidades a un repuesto ya registrado.
