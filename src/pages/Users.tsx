@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { supabase, signupClient } from '../lib/supabase'
+import { supabase } from '../lib/supabase'
 import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
 import { Badge, Empty, Field, Loading, Modal } from '../components/ui'
-import { dateShort, errMsg, ROLE_LABEL } from '../lib/format'
+import { dateShort, errMsg, loginName, ROLE_LABEL } from '../lib/format'
 import type { Profile, Role } from '../types'
 
 export default function Users() {
@@ -39,7 +39,7 @@ export default function Users() {
             <thead>
               <tr>
                 <th>Nombre</th>
-                <th>Correo</th>
+                <th>Usuario / correo</th>
                 <th>Rol</th>
                 <th>Especialidad</th>
                 <th>Estado</th>
@@ -53,7 +53,7 @@ export default function Users() {
                   <td>
                     <b>{u.full_name || '—'}</b>
                   </td>
-                  <td>{u.email}</td>
+                  <td>{loginName(u.email)}</td>
                   <td>
                     <Badge value={u.role} />
                   </td>
@@ -110,7 +110,7 @@ function RoleSelect({ value, onChange, disabled }: { value: Role; onChange: (r: 
 function CreateUser({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
   const toast = useToast()
   const [name, setName] = useState('')
-  const [email, setEmail] = useState('')
+  const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [role, setRole] = useState<Role>('tecnico')
   const [specialty, setSpecialty] = useState('')
@@ -118,45 +118,41 @@ function CreateUser({ onClose, onDone }: { onClose: () => void; onDone: () => vo
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
-    if (password.length < 6) return toast.error('La contraseña debe tener al menos 6 caracteres.')
     setBusy(true)
-    try {
-      const { data, error } = await signupClient.auth.signUp({
-        email: email.trim(),
-        password,
-        options: { data: { full_name: name.trim() } },
-      })
-      if (error) throw error
-      const uid = data.user?.id
-      if (!uid || (data.user?.identities && data.user.identities.length === 0)) {
-        throw new Error('Ese correo ya está registrado.')
-      }
-      // El perfil lo crea el sistema como "técnico"; aquí el administrador define el rol real.
-      const up = await supabase
-        .from('profiles')
-        .update({ role, specialty: specialty.trim() || null, full_name: name.trim() })
-        .eq('id', uid)
-      if (up.error) throw up.error
-      toast.ok('Usuario creado.')
-      onDone()
-    } catch (err) {
-      toast.error(errMsg(err))
-    } finally {
-      setBusy(false)
-    }
+    const { error } = await supabase.rpc('create_user_account', {
+      p_username: username.trim().toLowerCase(),
+      p_password: password,
+      p_full_name: name.trim(),
+      p_role: role,
+      p_specialty: specialty.trim() || null,
+    })
+    setBusy(false)
+    if (error) return toast.error(errMsg(error))
+    toast.ok(`Usuario creado. Entra con el usuario «${username.trim().toLowerCase()}».`)
+    onDone()
   }
 
   return (
     <Modal title="Crear usuario" onClose={onClose}>
       <form onSubmit={submit}>
         <Field label="Nombre completo">
-          <input required value={name} onChange={(e) => setName(e.target.value)} />
+          <input required autoCapitalize="words" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
-        <Field label="Correo">
-          <input required type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="off" />
+        <Field label="Usuario" hint="Sin espacios ni correo. Ej.: juan.perez (letras minúsculas, números, punto o guion). Con este usuario entrará al sistema.">
+          <input
+            required
+            minLength={3}
+            maxLength={30}
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            autoComplete="off"
+            value={username}
+            onChange={(e) => setUsername(e.target.value.replace(/\s/g, '').toLowerCase())}
+          />
         </Field>
-        <Field label="Contraseña inicial" hint="Mínimo 6 caracteres. Entrégasela a la persona.">
-          <input required type="text" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="off" />
+        <Field label="Contraseña" hint="Mínimo 6 caracteres. Entrégasela a la persona.">
+          <input required type="text" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} />
         </Field>
         <div className="row">
           <Field label="Rol">
@@ -183,6 +179,7 @@ function EditUser({ user, isSelf, onClose, onDone }: { user: Profile; isSelf: bo
   const [role, setRole] = useState<Role>(user.role)
   const [specialty, setSpecialty] = useState(user.specialty ?? '')
   const [active, setActive] = useState(user.is_active)
+  const [newPass, setNewPass] = useState('')
   const [busy, setBusy] = useState(false)
 
   const submit = async (e: FormEvent) => {
@@ -192,17 +189,28 @@ function EditUser({ user, isSelf, onClose, onDone }: { user: Profile; isSelf: bo
       .from('profiles')
       .update({ full_name: name.trim(), role, specialty: specialty.trim() || null, is_active: active })
       .eq('id', user.id)
+    if (error) {
+      setBusy(false)
+      return toast.error(errMsg(error))
+    }
+    if (newPass) {
+      const r = await supabase.rpc('admin_set_password', { p_user: user.id, p_password: newPass })
+      if (r.error) {
+        setBusy(false)
+        toast.error(`Los datos se guardaron, pero la contraseña no: ${errMsg(r.error)}`)
+        return
+      }
+    }
     setBusy(false)
-    if (error) return toast.error(errMsg(error))
-    toast.ok('Usuario actualizado.')
+    toast.ok(newPass ? 'Usuario y contraseña actualizados.' : 'Usuario actualizado.')
     onDone()
   }
 
   return (
-    <Modal title={`Editar — ${user.email ?? ''}`} onClose={onClose}>
+    <Modal title={`Editar — ${loginName(user.email)}`} onClose={onClose}>
       <form onSubmit={submit}>
         <Field label="Nombre completo">
-          <input required value={name} onChange={(e) => setName(e.target.value)} />
+          <input required autoCapitalize="words" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         <div className="row">
           <Field label="Rol" hint={isSelf ? 'No puedes cambiar tu propio rol.' : undefined}>
@@ -217,6 +225,9 @@ function EditUser({ user, isSelf, onClose, onDone }: { user: Profile; isSelf: bo
             <option value="1">Activo</option>
             <option value="0">Desactivado</option>
           </select>
+        </Field>
+        <Field label="Nueva contraseña (opcional)" hint="Déjala vacía para no cambiarla. Mínimo 6 caracteres.">
+          <input type="text" autoComplete="off" value={newPass} onChange={(e) => setNewPass(e.target.value)} minLength={newPass ? 6 : undefined} />
         </Field>
         <div className="modal-foot">
           <button type="button" className="ghost" onClick={onClose}>

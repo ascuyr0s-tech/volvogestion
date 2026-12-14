@@ -19,6 +19,17 @@ const MENU: { to: string; label: string; roles: Role[]; color: string }[] = [
   { to: '/usuarios', label: 'Usuarios', roles: ['admin'], color: '#ef4444' },
 ]
 
+// Elige texto blanco u oscuro según el color de fondo, para que siempre se lea bien.
+const inkFor = (hex: string) => {
+  const n = parseInt(hex.slice(1), 16)
+  const lin = (c: number) => {
+    const v = c / 255
+    return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4)
+  }
+  const L = 0.2126 * lin((n >> 16) & 255) + 0.7152 * lin((n >> 8) & 255) + 0.0722 * lin(n & 255)
+  return L > 0.215 ? '#1b2330' : '#ffffff'
+}
+
 export default function Layout() {
   const { profile, signOut } = useAuth()
   const [open, setOpen] = useState(false)
@@ -27,7 +38,8 @@ export default function Layout() {
   if (!profile) return null
   const items = MENU.filter((m) => m.roles.includes(profile.role))
   const current = items.find((m) => (m.to === '/' ? pathname === '/' : pathname.startsWith(m.to)))
-  const sectionStyle = { '--section': current?.color ?? '#1f5fa8' } as CSSProperties
+  const sectionColor = current?.color ?? '#1f5fa8'
+  const sectionStyle = { '--section': sectionColor, '--section-ink': inkFor(sectionColor) } as CSSProperties
 
   return (
     <div className="shell">

@@ -5,7 +5,7 @@ import { useAuth } from '../hooks/useAuth'
 import { useToast } from '../hooks/useToast'
 import Attachments from '../components/Attachments'
 import { Badge, Empty, Field, Loading, Modal, confirmar } from '../components/ui'
-import { cents, dateShort, dateTime, errMsg, money, ORDER_STATUS, orderNo, PAY_METHODS } from '../lib/format'
+import { cents, dateShort, dateTime, errMsg, loginName, money, ORDER_STATUS, orderNo, PAY_METHODS } from '../lib/format'
 import { buildRepairReport } from '../services/report'
 import type { Assignment, Part, Payment, Profile, WorkItem, WorkOrder } from '../types'
 
@@ -250,6 +250,14 @@ function ItemsSection({
     await reload()
   }
 
+  const removeItem = async (it: WorkItem) => {
+    if (!confirmar(`¿Eliminar el trabajo "${it.description}"? Esta acción no se puede deshacer.`)) return
+    const { error } = await supabase.from('work_items').delete().eq('id', it.id)
+    if (error) return toast.error(errMsg(error))
+    toast.ok('Trabajo eliminado.')
+    await reload()
+  }
+
   const unassign = async (a: Assignment) => {
     if (!confirmar(`¿Quitar a ${a.profiles?.full_name ?? 'este técnico'} de este trabajo? Conservará el historial pero perderá el acceso.`)) return
     const { error } = await supabase.from('work_assignments').update({ unassigned_at: new Date().toISOString() }).eq('id', a.id)
@@ -284,6 +292,11 @@ function ItemsSection({
                   {canEdit && (
                     <button className="small ghost" onClick={() => setForm({ item: it })}>
                       Editar
+                    </button>
+                  )}
+                  {canEdit && mine.length === 0 && it.status === 'pendiente_asignacion' && (
+                    <button className="small danger" onClick={() => void removeItem(it)}>
+                      Eliminar
                     </button>
                   )}
                 </div>
@@ -336,7 +349,7 @@ function ItemsSection({
                     <option value="">Asignar técnico…</option>
                     {free.map((t) => (
                       <option key={t.id} value={t.id}>
-                        {t.full_name || t.email}
+                        {t.full_name || loginName(t.email)}
                         {t.specialty ? ` (${t.specialty})` : ''}
                       </option>
                     ))}
@@ -354,6 +367,7 @@ function ItemsSection({
         <ItemForm
           orderId={orderId}
           item={form.item}
+          techs={techs}
           onClose={() => setForm(null)}
           onSaved={() => {
             setForm(null)
@@ -365,38 +379,80 @@ function ItemsSection({
   )
 }
 
-function ItemForm({ orderId, item, onClose, onSaved }: { orderId: string; item: WorkItem | null; onClose: () => void; onSaved: () => void }) {
+function ItemForm({
+  orderId,
+  item,
+  techs,
+  onClose,
+  onSaved,
+}: {
+  orderId: string
+  item: WorkItem | null
+  techs: Profile[]
+  onClose: () => void
+  onSaved: () => void
+}) {
   const toast = useToast()
   const [description, setDescription] = useState(item?.description ?? '')
   const [notes, setNotes] = useState(item?.notes ?? '')
   const [result, setResult] = useState(item?.final_result ?? '')
+  const [allTech, setAllTech] = useState('')
+  const [perLine, setPerLine] = useState<Record<number, string>>({})
   const [busy, setBusy] = useState(false)
 
   const lines = description
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter(Boolean)
+  const techOf = (i: number) => perLine[i] ?? allTech
+
+  const techOptions = (
+    <>
+      <option value="">Sin asignar</option>
+      {techs.map((t) => (
+        <option key={t.id} value={t.id}>
+          {t.full_name || loginName(t.email)}
+          {t.specialty ? ` (${t.specialty})` : ''}
+        </option>
+      ))}
+    </>
+  )
 
   const submit = async (e: FormEvent) => {
     e.preventDefault()
     setBusy(true)
-    let error
     if (item) {
       const r = await supabase
         .from('work_items')
         .update({ description: lines.join(' ') || description.trim(), notes: notes.trim() || null, final_result: result.trim() || null })
         .eq('id', item.id)
-      error = r.error
-    } else {
-      // Cada línea es un trabajo independiente (y se cobra por separado).
-      const r = await supabase
-        .from('work_items')
-        .insert(lines.map((d) => ({ order_id: orderId, description: d, notes: notes.trim() || null })))
-      error = r.error
+      setBusy(false)
+      if (r.error) return toast.error(errMsg(r.error))
+      toast.ok('Trabajo actualizado.')
+      return onSaved()
+    }
+    // Cada línea es un trabajo independiente (y se cobra por separado).
+    const rows = lines.map((d) => ({ id: crypto.randomUUID(), order_id: orderId, description: d, notes: notes.trim() || null }))
+    const ins = await supabase.from('work_items').insert(rows)
+    if (ins.error) {
+      setBusy(false)
+      return toast.error(errMsg(ins.error))
+    }
+    const assignRows = rows.map((r, i) => ({ item_id: r.id, technician_id: techOf(i) })).filter((a) => a.technician_id)
+    if (assignRows.length) {
+      const asg = await supabase.from('work_assignments').insert(assignRows)
+      if (asg.error) {
+        setBusy(false)
+        toast.error(`Los trabajos se crearon, pero no se pudo asignar el técnico: ${errMsg(asg.error)}`)
+        return onSaved()
+      }
     }
     setBusy(false)
-    if (error) return toast.error(errMsg(error))
-    toast.ok(item ? 'Trabajo actualizado.' : lines.length === 1 ? 'Trabajo agregado.' : `${lines.length} trabajos agregados.`)
+    toast.ok(
+      lines.length === 1
+        ? assignRows.length ? 'Trabajo creado y asignado.' : 'Trabajo agregado.'
+        : `${lines.length} trabajos creados${assignRows.length ? `, ${assignRows.length} con técnico asignado` : ''}.`,
+    )
     onSaved()
   }
 
@@ -407,13 +463,48 @@ function ItemForm({ orderId, item, onClose, onSaved }: { orderId: string; item: 
           label="Descripción del trabajo"
           hint={item ? undefined : 'Escribe un trabajo por línea (Enter para saltar de línea). Cada línea será un trabajo independiente y se cobrará por separado.'}
         >
-          <textarea required rows={item ? 3 : 6} value={description} onChange={(e) => setDescription(e.target.value)} />
+          <textarea required rows={item ? 3 : 5} value={description} onChange={(e) => setDescription(e.target.value)} />
         </Field>
+
+        {!item && techs.length > 0 && (
+          <Field label="Asignar técnico a todos los trabajos (opcional)">
+            <select
+              value={allTech}
+              onChange={(e) => {
+                setAllTech(e.target.value)
+                setPerLine({})
+              }}
+            >
+              {techOptions}
+            </select>
+          </Field>
+        )}
+
         {!item && lines.length > 0 && (
-          <div className="info-box">
-            Se {lines.length === 1 ? 'creará 1 trabajo' : `crearán ${lines.length} trabajos independientes`}.
+          <div className="line-list">
+            <div className="line-title">
+              {lines.length === 1 ? 'Se creará 1 trabajo' : `Se crearán ${lines.length} trabajos independientes`}
+              {techs.length > 0 ? ' — elige el técnico de cada uno:' : ':'}
+            </div>
+            {lines.map((l, i) => (
+              <div className="line-row" key={i}>
+                <span className="n">{i + 1}</span>
+                <span className="txt">{l}</span>
+                {techs.length > 0 && (
+                  <select
+                    value={techOf(i)}
+                    onChange={(e) => setPerLine((p) => ({ ...p, [i]: e.target.value }))}
+                    aria-label={`Técnico del trabajo ${i + 1}`}
+                  >
+                    {techOptions}
+                  </select>
+                )}
+              </div>
+            ))}
+            {techs.length === 0 && <div className="hint">No hay técnicos activos. Crea uno en el menú Usuarios para poder asignar trabajos.</div>}
           </div>
         )}
+
         <Field label="Instrucciones u observaciones" hint={item ? 'Las verán los técnicos asignados.' : 'Se aplican a todos los trabajos que se creen. Las verán los técnicos asignados.'}>
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
         </Field>
@@ -604,7 +695,7 @@ function PartModal({
             <option value="">—</option>
             {techs.map((t) => (
               <option key={t.id} value={t.id}>
-                {t.full_name || t.email}
+                {t.full_name || loginName(t.email)}
               </option>
             ))}
           </select>

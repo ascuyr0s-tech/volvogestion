@@ -53,3 +53,12 @@ export const errMsg = (e: unknown): string => {
 
 // Importes en centavos (evita errores de decimales al comparar totales).
 export const cents = (n: number | string | null | undefined) => Math.round(Number(n ?? 0) * 100)
+
+// Los usuarios sin correo real entran con "usuario"; internamente es usuario@taller.local
+export const LOGIN_DOMAIN = 'taller.local'
+export const toLoginEmail = (input: string) => {
+  const v = input.trim()
+  return v.includes('@') ? v : `${v.toLowerCase()}@${LOGIN_DOMAIN}`
+}
+export const loginName = (email: string | null | undefined) =>
+  !email ? '' : email.toLowerCase().endsWith(`@${LOGIN_DOMAIN}`) ? email.split('@')[0] : email

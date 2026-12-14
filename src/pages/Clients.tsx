@@ -31,7 +31,7 @@ export function ClientForm({ client, onClose, onSaved }: { client?: Client | nul
     <Modal title={client ? 'Editar cliente' : 'Nuevo cliente'} onClose={onClose}>
       <form onSubmit={submit}>
         <Field label="Nombre o razón social">
-          <input required value={name} onChange={(e) => setName(e.target.value)} />
+          <input required autoCapitalize="words" value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         <Field label="Teléfono">
           <input value={phone} onChange={(e) => setPhone(e.target.value)} inputMode="tel" />

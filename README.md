@@ -74,7 +74,9 @@ La aplicación se puede instalar en computadora, tablet y celular con el icono d
 Los iconos están en `public/icons/`. Para cambiarlos, reemplaza esos archivos con el mismo nombre y tamaño.
 
 ## Si ya tenías el sistema instalado (actualización)
-Ejecuta UNA vez `supabase/04_mejoras.sql` en Supabase > SQL Editor. No borra datos y se puede repetir sin problema.
+Ejecuta, en este orden y UNA vez cada uno, en Supabase > SQL Editor (no borran datos y se pueden repetir):
+1. `supabase/04_mejoras.sql` (si todavía no lo habías ejecutado)
+2. `supabase/05_mejoras_v3.sql`
 
 ## Reglas de cierre
 - **Orden finalizada:** el técnico ya no puede reabrir ni agregar datos a sus trabajos; solo ve un resumen.
@@ -84,3 +86,14 @@ Ejecuta UNA vez `supabase/04_mejoras.sql` en Supabase > SQL Editor. No borra dat
 - Cada línea escrita al crear trabajos es un trabajo independiente con su propio importe.
 - **Reabrir una orden cerrada por emergencia:** solo desde Supabase > SQL Editor (la aplicación no lo permite):
   `update public.work_orders set status = 'en_reparacion' where order_number = 123;`  (cambia 123 por el número de la orden)
+
+## Usuarios sin correo
+Desde el menú **Usuarios > Crear usuario** solo se piden nombre, usuario, contraseña, rol y especialidad.
+La persona entra escribiendo su usuario (por ejemplo `juan.perez`) y su contraseña.
+Internamente se guarda como `usuario@taller.local` (no es un correo real y no recibe mensajes).
+Si alguien olvida su contraseña: Usuarios > Editar > Nueva contraseña.
+Los administradores que ya existen siguen entrando con su correo.
+
+## Trabajos
+- Al crear trabajos, cada línea es un trabajo independiente y puedes elegir el técnico de cada uno (o uno para todos).
+- Solo se pueden eliminar los trabajos que nunca fueron asignados a un técnico y no tienen repuestos.

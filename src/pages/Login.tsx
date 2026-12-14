@@ -4,6 +4,7 @@ import { useAuth } from '../hooks/useAuth'
 import { BRAND } from '../lib/brand'
 import { isConfigured } from '../lib/supabase'
 import { Field } from '../components/ui'
+import { toLoginEmail } from '../lib/format'
 
 export default function Login() {
   const { session, profile, loading, profileError, signIn, signOut } = useAuth()
@@ -18,7 +19,7 @@ export default function Login() {
     e.preventDefault()
     setBusy(true)
     setError(null)
-    setError(await signIn(email.trim(), password))
+    setError(await signIn(toLoginEmail(email), password))
     setBusy(false)
   }
 
@@ -26,7 +27,7 @@ export default function Login() {
     <div className="login-wrap">
       <form className="login" onSubmit={submit}>
         <h1>{BRAND.name}</h1>
-        <p>Ingresa con tu correo y contraseña.</p>
+        <p>Ingresa con tu usuario (o correo) y contraseña.</p>
         {!isConfigured && (
           <div className="error-box">
             Falta conectar la base de datos. Agrega VITE_SUPABASE_URL y VITE_SUPABASE_ANON_KEY en las variables de entorno de Vercel y vuelve a desplegar.
@@ -44,8 +45,8 @@ export default function Login() {
             </div>
           </div>
         )}
-        <Field label="Correo">
-          <input type="email" autoComplete="username" required value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Field label="Usuario o correo">
+          <input type="text" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required value={email} onChange={(e) => setEmail(e.target.value)} />
         </Field>
         <Field label="Contraseña">
           <input type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />

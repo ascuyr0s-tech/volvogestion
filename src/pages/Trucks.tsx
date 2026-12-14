@@ -66,7 +66,7 @@ export function TruckForm({
           </select>
         </Field>
         <Field label="Placa">
-          <input required value={plate} onChange={(e) => setPlate(e.target.value)} style={{ textTransform: 'uppercase' }} />
+          <input required value={plate} onChange={(e) => setPlate(e.target.value)} autoCapitalize="characters" style={{ textTransform: 'uppercase' }} />
         </Field>
         <div className="row">
           <Field label="Marca">
@@ -85,7 +85,7 @@ export function TruckForm({
         </div>
         {brandSel === 'OTROS' && (
           <Field label="¿Qué marca es? (opcional)">
-            <input value={brandOther} onChange={(e) => setBrandOther(e.target.value)} />
+            <input autoCapitalize="words" value={brandOther} onChange={(e) => setBrandOther(e.target.value)} />
           </Field>
         )}
         <Field label="Observaciones">
